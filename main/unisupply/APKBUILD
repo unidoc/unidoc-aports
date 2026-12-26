@@ -1,6 +1,6 @@
 # Maintainer: UniDoc <ahall@unidoc.io>
 pkgname=unisupply
-pkgver=0.9.0
+pkgver=0.10.0
 pkgrel=0
 pkgdesc="Go supply chain security analysis - vulnerabilities, weak maintainers, typosquatting, CI/CD risks"
 url="https://github.com/unidoc/unisupply"
@@ -38,5 +38,5 @@ package() {
 }
 
 sha512sums="
-2acaa7afe12af90d539894eec9bb8e50eef3ce3371c048a04639328535151959416fc7869dd493103f031bd258a470272ac0fde2b86c473382fff76487fbe362  unisupply-0.9.0.tar.gz
+e9a2179feb9f3539fe45b6c0bd1cf01a40a7609c50e0ffafb03b3bc11a86b2546e52c26787803960dd5463a1f1cc5fd3d32658c48880a9a30bdbe463b29af39e  unisupply-0.10.0.tar.gz
 "
