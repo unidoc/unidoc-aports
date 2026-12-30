@@ -161,12 +161,16 @@ build() {
 
 check() {
 	export CGO_LDFLAGS="$LDFLAGS -lintl"
+	# abuild's TMPDIR is under the build directory, which puts the unix sockets some tests create past the
+	# 108-byte limit of a socket path (bind: invalid argument, seen with 7.8.0)
+	export TMPDIR=/tmp
+	# TestIntegration_SystemdReportNodeWarnings starts a whole daemon, like TestIntegration_UnixSocket
 	# go test -skip is an unanchored regexp, not a glob: TestParse below
 	# matches three tests across two packages (also catches TestParse_Error
 	# as a substring), not just one - re-check each name still exists and
 	# matches only what's intended at each pkgver bump, don't just carry
 	# the list forward.
-	go test -v -skip "TestCluster_*|TestIntegration_UnixSocket|TestContainerTestSuite_*|TestDotGo|TestParse|TestConvertNetworkConfig|TestSnapshotCommon|TestHttpRequest" ./...
+	go test -v -skip "TestCluster_*|TestIntegration_UnixSocket|TestIntegration_SystemdReportNodeWarnings|TestContainerTestSuite_*|TestDotGo|TestParse|TestConvertNetworkConfig|TestSnapshotCommon|TestHttpRequest" ./...
 }
 
 package() {
