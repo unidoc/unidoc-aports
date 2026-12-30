@@ -1,6 +1,6 @@
 # Maintainer: UniDoc <ahall@unidoc.io>
 pkgname=incus-sync
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=0
 pkgdesc="Declarative GitOps fleet manager for Incus"
 url="https://github.com/unidoc/incus-sync"
@@ -47,5 +47,5 @@ package() {
 }
 
 sha512sums="
-7858879e437fc1482cb90e7f96f13c960de7663cf4e1cce0621e3e1f46d0c962c690a4fef5a5e561c7678e82118992fdcc0701d87b0d5d72d5883b9c9da434c5  incus-sync-0.2.0.tar.gz
+a41ee034c563dec2c0621104a10fa634093835fc8a9b5dc0eae0be8d00a70f0319470a954b7c68e25d083ff69e237c1a57c3213e91d22c41f6330da677761775  incus-sync-0.3.0.tar.gz
 "
