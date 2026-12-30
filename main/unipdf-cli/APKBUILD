@@ -7,7 +7,7 @@
 # deliberately not an OSI identifier. Don't copy this pattern onto the
 # open-source packages in this repo.
 pkgname=unipdf-cli
-pkgver=0.14.0
+pkgver=0.16.1
 pkgrel=0
 pkgdesc="CLI for PDF processing using unipdf (commercial - requires a license code)"
 url="https://github.com/unidoc/unipdf-cli"
@@ -36,5 +36,5 @@ package() {
 }
 
 sha512sums="
-0e72291a2f65eb1efc24b39756665c8d5a9930c070cc52bef248d5be35f7df97d08ccd303082841c2db1edf059765cfa84d1439e9ba03afbccfba38e7d51dad5  unipdf-cli-0.14.0.tar.gz
+9489ff1f9ce4e5c871239a52a7aed1c0d746d6486260edb36b169b6878676d2b231db851f221d788aa272063819cbe2eb91f25e0d478c8823d3bcc5e3d27230c  unipdf-cli-0.16.1.tar.gz
 "
