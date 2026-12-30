@@ -161,9 +161,10 @@ build() {
 
 check() {
 	export CGO_LDFLAGS="$LDFLAGS -lintl"
-	# abuild's TMPDIR is under the build directory, which puts the unix sockets some tests create past the
-	# 108-byte limit of a socket path (bind: invalid argument, seen with 7.8.0)
-	export TMPDIR=/tmp
+	# abuild points GOTMPDIR, where t.TempDir() makes its directories, under the build directory, which puts
+	# the unix sockets some tests create past the 108-byte limit of a socket path (bind: invalid argument,
+	# seen with 7.8.0)
+	export GOTMPDIR=/tmp
 	# TestIntegration_SystemdReportNodeWarnings starts a whole daemon, like TestIntegration_UnixSocket
 	# go test -skip is an unanchored regexp, not a glob: TestParse below
 	# matches three tests across two packages (also catches TestParse_Error
