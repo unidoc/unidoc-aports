@@ -19,20 +19,22 @@ apk update
 apk add unidoc-incus unidoc-ndppd isms unisupply unipdf-cli pdfdebug age-plugin-sshagent incus-sync
 ```
 
-**Supported Alpine version: always current stable, nothing else.** This
-repo's CI builds every package against whatever Alpine's own
+**Supported Alpine versions: the current stable and one older (the count is `KEEP_RELEASES` in `check-updates.yml`).**
+[`alpine-versions.txt`](alpine-versions.txt) lists them (today 3.24 and
+3.25), and CI builds every package for each and publishes one tree per
+release. Alpine's own
 [`latest-stable`](https://dl-cdn.alpinelinux.org/alpine/latest-stable/)
-branch is - checked daily, bumped automatically (see "Release cadence"
-below). There's no older-release track and no intent to add one: Alpine
-itself has no LTS branch to deliberately lag behind on, so tracking
-anything other than current stable would be a deliberate downgrade for no
-reason.
+branch is checked daily; when it moves, a PR adds the new release to the
+list and drops the oldest beyond `KEEP_RELEASES` in `check-updates.yml` (2 today; see "Release cadence" below).
+Alpine itself has no LTS branch, so there is no older track to keep: the
+release before the current one is kept only so that a machine has a
+release's time to upgrade.
 
-The install path is version-qualified (`.../v3.24/main`, matching Alpine's
-own `dl-cdn.../v3.24/main` shape) rather than one floating `.../main` for
+The install path is version-qualified (`.../v3.25/main`, matching Alpine's
+own `dl-cdn.../v3.25/main` shape) rather than one floating `.../main` for
 everyone - this matters specifically for `unidoc-incus`, which dynamically
-links against dbus/lxc/sqlite/cowsql/etc. If you're still on Alpine 3.24
-when this repo has already moved on to building against 3.25, your
+links against dbus/lxc/sqlite/cowsql/etc, so each tree is built on its own
+Alpine release. If you're on a release that has been dropped, your
 `.../v3.24/main` path simply stops getting updated and eventually 404s -
 `apk update` warns about the unreachable repo and leaves whatever you
 already have installed alone. That's the deliberate failure mode: no
@@ -115,11 +117,11 @@ in this repo. Worth knowing:
 - **No version history within an Alpine release.** Each publish replaces
   the whole Pages site - only the latest build of each package is ever
   served for the Alpine version being built right now. Nobody's pinning
-  old *package* versions from this repo. Old *Alpine-version* paths
-  (`.../v3.24/main` after this repo has moved to building against 3.25)
-  aren't actively archived either - they just stop being written to, and
-  fall out of the published site on the next deploy. See "Supported Alpine
-  version" above for why that's a safe failure mode, not an accident.
+  old *package* versions from this repo. A dropped *Alpine
+  version* (`.../v3.24/main` once 3.26 is out and `alpine-versions.txt`
+  lists 3.25 and 3.26) isn't archived either: it falls out of the published
+  site on the next deploy. See "Supported Alpine versions" above for why
+  that's a safe failure mode, not an accident.
 - **Signing only runs on pushes to `master`**, never on a fork's pull
   request - a malicious PR against a public repo can't get anywhere near
   the private key.
@@ -202,16 +204,18 @@ way, each with its own `REPODEST` in CI.
 main/<pkgname>/APKBUILD     - one directory per package, standard Alpine layout
 .github/workflows/          - CI: build (per-arch, in a throwaway Alpine
                                container) -> publish (GitHub Pages, under
-                               /v$ALPINE_VER/main - see "Supported Alpine
-                               version" above)
+                               /v<version>/main for each version in
+                               alpine-versions.txt - see "Supported
+                               Alpine versions" above)
+alpine-versions.txt         - the Alpine releases CI builds and publishes for
 scripts/keygen.sh           - abuild signing key setup (run locally, not in CI)
 ```
 
 Note the source tree here has one `main/`, not one per Alpine version -
 an APKBUILD is just a recipe, it isn't tied to a specific Alpine release
 the way a *built* `.apk` is. The Alpine-version split only exists in the
-published output (`pkg.unidoc.io/v3.24/main/...`), assembled by CI from
-whatever Alpine version it happens to be building against that run.
+published output (`pkg.unidoc.io/v3.24/main/...`, `.../v3.25/main/...`),
+built by CI once per release in `alpine-versions.txt`.
 
 There's no `keys/` directory in this repo - the public key isn't committed
 here at all. CI derives it from the `ABUILD_PRIVATE_KEY` secret on every
