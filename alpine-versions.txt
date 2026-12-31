@@ -1,0 +1,7 @@
+# Alpine releases this repo builds and publishes packages for, one per line, newest last is fine.
+# Each gets its own tree at pkg.unidoc.io/v<version>/main. Keep the current stable and the one
+# before it (more if KEEP_RELEASES in check-updates.yml is raised): a client on an older one keeps
+# getting updates until it upgrades Alpine. check-updates.yml adds a new stable release here and
+# drops the oldest beyond that count.
+3.24
+3.25

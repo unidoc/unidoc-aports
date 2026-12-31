@@ -123,6 +123,16 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/unidoc/isms/archive/refs/tag
 	"
 builddir="$srcdir/$pkgname-$pkgver"
 
+# Go 1.27 (Alpine 3.25) words encoding/json errors differently, which loses the field name in the API's messages
+# and fails the tests (seen with isms 0.9.0), so a newer Go than 1.26 is replaced by the latest 1.26 patch. An
+# Alpine with Go 1.26 keeps its own, with its security fixes. Check the version below at each isms bump.
+_gomod_toolchain() {
+	case "$(go env GOVERSION)" in
+	go1.26.*) ;;
+	*) export GOTOOLCHAIN=go1.26.12 ;;
+	esac
+}
+
 # CGO_ENABLED=0 pure Go binary using go-git internally (no external `git`
 # binary needed at runtime, confirmed from cmd/isms/main.go's imports) -
 # isms itself only ever talks to Postgres over the network (DATABASE_URL),
@@ -132,6 +142,7 @@ builddir="$srcdir/$pkgname-$pkgver"
 # needed by isms.initd, not by the isms binary itself.
 
 build() {
+	_gomod_toolchain
 	# Mirrors the upstream Justfile's `build-go` recipe exactly (sync
 	# migrations + build the Vue frontend + copy its dist/ into cmd/isms/
 	# for go:embed) rather than depending on `just` as a build tool.
@@ -151,6 +162,7 @@ build() {
 }
 
 check() {
+	_gomod_toolchain
 	CGO_ENABLED=0 go test ./internal/isms/... -count=1 -timeout 120s
 }
 

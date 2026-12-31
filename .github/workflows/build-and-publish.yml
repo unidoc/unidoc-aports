@@ -13,10 +13,12 @@ on:
     branches: [master]
     paths:
       - "main/**"
+      - "alpine-versions.txt"
       - ".github/workflows/build-and-publish.yml"
   pull_request:
     paths:
       - "main/**"
+      - "alpine-versions.txt"
       - ".github/workflows/build-and-publish.yml"
   workflow_dispatch: {}
 
@@ -30,7 +32,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # alpine-versions.txt is the one place that says which Alpine releases this repo builds for and
+  # publishes (one tree each, /v<version>/main). Everything below reads it from here: the build matrix
+  # is that list times the two architectures, and the publish job checks every listed tree.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      primary: ${{ steps.matrix.outputs.primary }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: matrix
+        run: |
+          versions="$(grep -v '^[[:space:]]*\(#\|$\)' alpine-versions.txt | tr -d ' \r' || true)"
+          if [ -z "$versions" ]; then
+            echo "::error::alpine-versions.txt lists no Alpine version"
+            exit 1
+          fi
+          for v in $versions; do
+            if ! printf '%s\n' "$v" | grep -qE '^[0-9]+\.[0-9]+$'; then
+              echo "::error::alpine-versions.txt: '$v' is not an Alpine release like 3.24"
+              exit 1
+            fi
+          done
+          matrix="$(for v in $versions; do
+              printf '%s\n' "x86_64 ubuntu-latest $v" "aarch64 ubuntu-24.04-arm $v"
+            done | jq -Rsc '{include: [split("\n")[] | select(length > 0) | split(" ") | {arch: .[0], "runs-on": .[1], alpine: .[2]}]}')"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          # the version whose build also publishes the signing key (it is the same for every version)
+          echo "primary=$(echo "$versions" | head -1)" >> "$GITHUB_OUTPUT"
+          echo "Building for: $(echo $versions)"
+
   build:
+    needs: plan
     # ABUILD_PRIVATE_KEY lives in the "signing" environment, not as a plain
     # repository secret - a repo secret can be created/overwritten by
     # anyone with Write access (confirmed against GitHub's own docs, not
@@ -44,13 +78,10 @@ jobs:
     environment: signing
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - arch: x86_64
-            runs-on: ubuntu-latest
-          - arch: aarch64
-            runs-on: ubuntu-24.04-arm
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runs-on }}
+    env:
+      ALPINE_VER: ${{ matrix.alpine }}
     steps:
       # fetch-depth 0 (not the default shallow clone) - the next step diffs
       # against the previous commit (push) or the PR base (pull_request) to
@@ -111,6 +142,11 @@ jobs:
             # promise this step does not keep.
             full_rebuild=1
             reason="the build workflow itself changed"
+          elif ! curl -fsSI -o /dev/null "https://pkg.unidoc.io/v$ALPINE_VER/main/${{ matrix.arch }}/APKINDEX.tar.gz"; then
+            # A newly listed Alpine version has no published tree to carry packages forward from, so
+            # every package has to be built for it (the publish job refuses an incomplete tree).
+            full_rebuild=1
+            reason="nothing published for v$ALPINE_VER yet (a new Alpine version, or the live site is unreachable)"
           fi
 
           if [ -n "$full_rebuild" ]; then
@@ -153,14 +189,6 @@ jobs:
           echo "full_rebuild=$full_rebuild" >> "$GITHUB_OUTPUT"
           echo "all_pkgs=$ALL_PKGS" >> "$GITHUB_OUTPUT"
 
-      # Read early (not just in the "move into place" step further down) so
-      # the container step below can use it to fetch this exact version's
-      # currently-published packages as a baseline before building.
-      - name: Determine the Alpine version this build targets
-        run: |
-          ALPINE_VER="$(sed -n 's/.*alpine:\([0-9.]*\) sh -c.*/\1/p' .github/workflows/build-and-publish.yml)"
-          echo "ALPINE_VER=$ALPINE_VER" >> "$GITHUB_ENV"
-
       # No job-level `container:` - actions/checkout and upload-artifact are
       # JS actions, and GitHub only bundles a Node runtime for x64 Alpine
       # containers (learned the hard way in unidoc-ndppd's CI: "JavaScript
@@ -182,7 +210,7 @@ jobs:
             -v "$PWD:/work" -w /work \
             -e ABUILD_PRIVATE_KEY -e PKGS -e ALL_PKGS -e ARCH -e ALPINE_VER \
             -e FULL_REBUILD -e EVENT_NAME \
-            alpine:3.24 sh -c '
+            "alpine:$ALPINE_VER" sh -c '
               set -e
               # Real root cause of the "environment: line N: syntax error"
               # saga: a literal apostrophe in a comment on this block was
@@ -407,30 +435,30 @@ jobs:
 
       # Every build here targets one specific Alpine release's libraries
       # (dbus/lxc/sqlite/cowsql/etc for unidoc-incus especially - the static
-      # packages don't care, but this repo doesn't publish two trees). The
+      # packages don't care). The
       # published path has to carry that version, or a client still on an
       # older Alpine could `apk upgrade` into a package linked against
       # newer libraries it doesn't have - not hypothetical, that's exactly
       # what apk's own dependency resolution would do since `depends=`
       # constraints are version-range checks, not an Alpine-release check.
-      # Same extraction check-updates.yml's check-alpine job uses, so
-      # there's one place that knows what "alpine:3.24" in this file means.
+      # The version comes from alpine-versions.txt (see the plan job).
       - name: Move packages into their Alpine-version-qualified directory
         run: |
-          mkdir -p "repo/v$ALPINE_VER"
+          # a pull request leg with nothing to build downloads no baseline either, so has no repo/main
+          mkdir -p "repo/main/${{ matrix.arch }}" "repo/v$ALPINE_VER"
           mv repo/main "repo/v$ALPINE_VER/main"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: repo-${{ matrix.arch }}
-          path: repo/v${{ env.ALPINE_VER }}/main/${{ matrix.arch }}
-          if-no-files-found: error
+          name: repo-${{ matrix.alpine }}-${{ matrix.arch }}
+          path: repo/v${{ matrix.alpine }}/main/${{ matrix.arch }}
+          if-no-files-found: ${{ github.event_name == 'pull_request' && 'warn' || 'error' }}
 
       # Only one leg needs to publish the key - it's arch-independent. Never
       # on a PR either - pubkey/ is deliberately empty there (see the
       # throwaway-key branch above), and there's nothing to publish from a
       # build that isn't going anywhere near the live site.
-      - if: matrix.arch == 'x86_64' && github.event_name != 'pull_request'
+      - if: matrix.arch == 'x86_64' && matrix.alpine == needs.plan.outputs.primary && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: pubkey
@@ -441,8 +469,17 @@ jobs:
         if: always()
         run: test ! -f build-status.txt
 
+  # The one build check the branch ruleset requires. The build jobs are named after the Alpine releases,
+  # so their names change with alpine-versions.txt; this name does not.
+  build-result:
+    needs: [plan, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.build.result }}" = success
+
   publish:
-    needs: build
+    needs: [plan, build]
     # Never on a PR - a PR only ever proves the build job goes green, it
     # never gets anywhere near signing or the live site.
     if: github.event_name != 'pull_request'
@@ -455,10 +492,6 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Determine the Alpine version this build targeted
-        run: |
-          echo "ALPINE_VER=$(sed -n 's/.*alpine:\([0-9.]*\) sh -c.*/\1/p' .github/workflows/build-and-publish.yml)" >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@v4
         with:
@@ -485,11 +518,14 @@ jobs:
       # still needs to be set once too (see README).
       - name: Arrange repo tree for apk
         run: |
-          mkdir -p "out/v$ALPINE_VER/main" out/keys
+          mkdir -p out/keys
           for d in site/repo-*; do
-            arch="$(basename "$d" | sed 's/^repo-//')"
-            mkdir -p "out/v$ALPINE_VER/main/$arch"
-            cp -r "$d"/* "out/v$ALPINE_VER/main/$arch/"
+            # repo-<version>-<arch>, e.g. repo-3.24-x86_64
+            n="$(basename "$d" | sed 's/^repo-//')"
+            ver="${n%-*}"
+            arch="${n##*-}"
+            mkdir -p "out/v$ver/main/$arch"
+            cp -r "$d"/* "out/v$ver/main/$arch/"
           done
           cp site/pubkey/unidoc-aports.rsa.pub out/keys/
           echo "pkg.unidoc.io" > out/CNAME
@@ -513,20 +549,23 @@ jobs:
           # nothing to gain from threading it through artifacts, and one
           # less thing that has to survive the handoff between jobs.
           ALL_PKGS="$(cd main && for d in */; do printf "%s " "${d%/}"; done)"
+          VERSIONS="$(grep -v '^[[:space:]]*\(#\|$\)' alpine-versions.txt | tr -d ' \r')"
           missing=""
-          for arch in x86_64 aarch64; do
-            idx="out/v$ALPINE_VER/main/$arch/APKINDEX.tar.gz"
-            if [ ! -f "$idx" ]; then
-              echo "::error::no index at all for $arch - refusing to publish"
-              missing="$missing $arch:(no-index)"
-              continue
-            fi
-            names="$(tar -xzOf "$idx" APKINDEX | grep "^P:" | sed "s/^P://" | sort -u)"
-            for pkg in $ALL_PKGS; do
-              if ! echo "$names" | grep -qx "$pkg"; then
-                echo "::error::$pkg is missing from the $arch index"
-                missing="$missing $arch:$pkg"
+          for ver in $VERSIONS; do
+            for arch in x86_64 aarch64; do
+              idx="out/v$ver/main/$arch/APKINDEX.tar.gz"
+              if [ ! -f "$idx" ]; then
+                echo "::error::no index at all for v$ver $arch - refusing to publish"
+                missing="$missing v$ver/$arch:(no-index)"
+                continue
               fi
+              names="$(tar -xzOf "$idx" APKINDEX | grep "^P:" | sed "s/^P://" | sort -u)"
+              for pkg in $ALL_PKGS; do
+                if ! echo "$names" | grep -qx "$pkg"; then
+                  echo "::error::$pkg is missing from the v$ver $arch index"
+                  missing="$missing v$ver/$arch:$pkg"
+                fi
+              done
             done
           done
           if [ -n "$missing" ]; then
@@ -540,6 +579,20 @@ jobs:
             exit 1
           fi
           echo "All packages present for both architectures - safe to publish"
+
+      # GitHub Pages refuses a published site over 1 GB. Every Alpine release in alpine-versions.txt adds
+      # its own copy of every package, so warn well before the limit and stop before the deploy fails.
+      - name: Check the size of the site against the Pages limit
+        run: |
+          mb="$(du -sm --apparent-size out | cut -f1)"
+          echo "The site is $mb MB (GitHub Pages allows 1 GB)"
+          for v in out/v*/; do echo "  $(du -sm --apparent-size "$v" | cut -f1) MB  $v"; done
+          if [ "$mb" -ge 1000 ]; then
+            echo "::error::the site is $mb MB, over what GitHub Pages publishes (1 GB) - lower KEEP_RELEASES in check-updates.yml or drop a release from alpine-versions.txt"
+            exit 1
+          elif [ "$mb" -ge 800 ]; then
+            echo "::warning::the site is $mb MB; GitHub Pages allows 1 GB. One more Alpine release may not fit"
+          fi
 
       - uses: actions/upload-pages-artifact@v3
         with:
