@@ -163,6 +163,11 @@ jobs:
 
           # a file outside .github/workflows/, so GITHUB_TOKEN can commit it
           branch="bump-alpine-$latest"
+          # An open PR is left alone: moving its branch again would discard what was pushed to it.
+          if [ "$(gh pr list --head "$branch" --json number --jq length)" -gt 0 ]; then
+            echo "PR already open for $branch - nothing to do"
+            exit 0
+          fi
           .github/scripts/commit-verified.sh "$branch" "$file" "ci: build for Alpine $latest"
 
           dropped="$(printf '%s\n' "$listed" | grep -vxF "$kept" || true)"
@@ -170,11 +175,7 @@ jobs:
           if [ -n "$dropped" ]; then
             body="$(printf '%s\n\n**Dropped: %s.** Its tree is no longer published after this merges, so a client still on it stops getting updates (apk warns that the repository is unreachable and leaves what is installed alone).' "$body" "$dropped")"
           fi
-          body="$(printf '%s\n\n**Not built yet.** A PR from GITHUB_TOKEN does not trigger build-and-publish.yml. Push an empty commit to this branch to run it, and read the unidoc-incus log for the new release before merging: it links dbus/lxc/sqlite/cowsql dynamically, so a new Alpine release is a real ABI boundary for it. The static packages do not care which Alpine built them.' "$body")"
+          body="$(printf '%s\n\n**Not built yet.** A PR from GITHUB_TOKEN does not trigger build-and-publish.yml. Push an empty commit to this branch to run it, and read the unidoc-incus log for the new release before merging: it links dbus/lxc/sqlite/cowsql dynamically, so a new Alpine release is a real ABI boundary for it. A new release can also package a newer Go, so read the isms tests too. Use Update branch before merging: this branch is not moved while the PR is open.' "$body")"
 
-          if [ "$(gh pr list --head "$branch" --json number --jq length)" -gt 0 ]; then
-            echo "PR already open for $branch - nothing to do"
-          else
-            gh pr create --title "ci: build for Alpine $latest" --body "$body" \
-              --head "$branch" --base master
-          fi
+          gh pr create --title "ci: build for Alpine $latest" --body "$body" \
+            --head "$branch" --base master

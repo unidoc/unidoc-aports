@@ -435,7 +435,7 @@ jobs:
 
       # Every build here targets one specific Alpine release's libraries
       # (dbus/lxc/sqlite/cowsql/etc for unidoc-incus especially - the static
-      # packages don't care, but this repo doesn't publish two trees). The
+      # packages don't care). The
       # published path has to carry that version, or a client still on an
       # older Alpine could `apk upgrade` into a package linked against
       # newer libraries it doesn't have - not hypothetical, that's exactly
@@ -444,14 +444,15 @@ jobs:
       # The version comes from alpine-versions.txt (see the plan job).
       - name: Move packages into their Alpine-version-qualified directory
         run: |
-          mkdir -p "repo/v$ALPINE_VER"
+          # a pull request leg with nothing to build downloads no baseline either, so has no repo/main
+          mkdir -p "repo/main/${{ matrix.arch }}" "repo/v$ALPINE_VER"
           mv repo/main "repo/v$ALPINE_VER/main"
 
       - uses: actions/upload-artifact@v4
         with:
           name: repo-${{ matrix.alpine }}-${{ matrix.arch }}
           path: repo/v${{ matrix.alpine }}/main/${{ matrix.arch }}
-          if-no-files-found: error
+          if-no-files-found: ${{ github.event_name == 'pull_request' && 'warn' || 'error' }}
 
       # Only one leg needs to publish the key - it's arch-independent. Never
       # on a PR either - pubkey/ is deliberately empty there (see the
@@ -467,6 +468,15 @@ jobs:
       - name: Fail the job if any package failed to build
         if: always()
         run: test ! -f build-status.txt
+
+  # The one build check the branch ruleset requires. The build jobs are named after the Alpine releases,
+  # so their names change with alpine-versions.txt; this name does not.
+  build-result:
+    needs: [plan, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.build.result }}" = success
 
   publish:
     needs: [plan, build]

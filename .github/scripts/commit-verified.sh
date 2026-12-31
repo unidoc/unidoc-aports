@@ -23,21 +23,18 @@
 # Needs: GH_TOKEN (or GITHUB_TOKEN) and GITHUB_REPOSITORY in the
 # environment - both already set automatically inside any GitHub
 # Actions run. Only handles a single-file change - exactly what every
-# caller in this repo currently needs (one APKBUILD, or one workflow
-# file); a multi-file version would need the lower-level Git Data API
+# caller in this repo currently needs (one APKBUILD, or
+# alpine-versions.txt); a multi-file version would need the lower-level
+# Git Data API
 # (trees/commits) instead of the Contents API's own one-file-per-call
 # shape.
 #
 # GITHUB_TOKEN cannot write under .github/workflows/ at all - there is
 # no "workflows" key in a workflow's own `permissions:` block to grant
 # it (confirmed against GitHub's own workflow-syntax reference; a
-# GitHub App's "workflows" permission is a different, unrelated thing).
-# check-alpine, the one caller that commits a workflow file, cannot
-# succeed until that's addressed with a PAT or an App token - out of
-# scope here. What this script does guarantee even then: a failure
-# writing the file never moves BRANCH at all (see the scratch-branch
-# design below), so that caller fails without leaving a stray branch
-# behind.
+# GitHub App's "workflows" permission is a different, unrelated thing),
+# so no caller may pass a file from there. A failure writing the file
+# never moves BRANCH at all (see the scratch-branch design below).
 set -eu
 
 BRANCH="${1:?usage: commit-verified.sh BRANCH FILE MESSAGE}"
@@ -50,8 +47,7 @@ base_sha="$(git rev-parse HEAD)"
 # BRANCH directly for it - the whole point. The old version force-reset
 # BRANCH to base_sha, THEN wrote the file: between those two calls
 # BRANCH carried no change at all, and if the write then failed (rate
-# limit, transient 5xx, or check-alpine's permanent permission gap
-# above), the run aborted with BRANCH left pointing at master and, if a
+# limit, transient 5xx), the run aborted with BRANCH left pointing at master and, if a
 # PR was already open against it, that PR now showing an empty diff -
 # or, on the very first run for a new BRANCH, a stray branch nobody
 # asked for. Building the commit here first means BRANCH only ever
